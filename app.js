@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Pabethris Group – Interactive Logic
+   Pabethris Group – Interactive Logic & UX
    ========================================================================== */
 
 (function () {
@@ -9,6 +9,7 @@
   const DRAFT_KEY = "pabethris-chat-draft-v1";
   const THEME_KEY = "pabethris-theme";
   const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mobileSheetQuery = window.matchMedia("(max-width: 560px)");
 
   const yearEl = document.getElementById("year");
   if (yearEl) yearEl.textContent = String(new Date().getFullYear());
@@ -24,10 +25,10 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.hidden = true;
-    }, 2600);
+    }, 2800);
   }
 
-  /* ---------- Clipboard helper (with legacy fallback) ---------- */
+  /* ---------- Clipboard helper ---------- */
   async function copyText(text) {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
@@ -45,6 +46,42 @@
     if (!ok) throw new Error("Copy failed");
     return true;
   }
+
+  /* ---------- Validation helper ---------- */
+  function validateContact(val) {
+    const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
+    const digits = val.replace(/\D/g, "");
+    const looksLikePhone = digits.length >= 7 && digits.length <= 15;
+    if (looksLikeEmail || looksLikePhone) return null;
+    return "Please enter a valid email address or phone/WhatsApp number (at least 7 digits).";
+  }
+
+  /* ---------- Dynamic upcoming move-in chips ---------- */
+  function upcomingMoveInOptions() {
+    const now = new Date();
+    const fmt = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" });
+    const opts = [];
+    for (let offset = 1; offset <= 3; offset++) {
+      const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+      opts.push(fmt.format(d));
+    }
+    opts.push("Next semester", "Not sure yet");
+    return opts;
+  }
+
+  /* ---------- Country → popular student city suggestions ---------- */
+  const CITY_SUGGESTIONS = {
+    Austria: ["Vienna", "Graz", "Innsbruck", "Salzburg", "Linz"],
+    Italy: ["Milan", "Rome", "Bologna", "Turin", "Padua"],
+    Germany: ["Berlin", "Munich", "Frankfurt", "Hamburg", "Cologne"],
+    France: ["Paris", "Lyon", "Toulouse", "Lille", "Bordeaux"],
+    Spain: ["Madrid", "Barcelona", "Valencia", "Seville", "Granada"],
+    Poland: ["Warsaw", "Krakow", "Wroclaw", "Gdansk", "Poznan"],
+    "Czech Republic": ["Prague", "Brno", "Ostrava"],
+    Hungary: ["Budapest", "Debrecen", "Szeged", "Pecs"],
+    Netherlands: ["Amsterdam", "Rotterdam", "Utrecht", "Eindhoven", "Groningen"],
+    "United Kingdom": ["London", "Manchester", "Edinburgh", "Birmingham", "Leeds"]
+  };
 
   /* ---------- Theme toggle ---------- */
   const themeBtn = document.getElementById("themeToggle");
@@ -66,15 +103,26 @@
     });
   }
 
-  /* ---------- Header scroll state & mobile menu ---------- */
+  /* ---------- Header scroll state, reading progress & mobile menu ---------- */
   const header = document.getElementById("siteHeader");
+  const scrollProgress = document.getElementById("scrollProgress");
   const menuToggle = document.getElementById("menuToggle");
   const mobileMenu = document.getElementById("mobileMenu");
 
   function onScroll() {
-    if (header) header.classList.toggle("scrolled", window.scrollY > 12);
+    const y = window.scrollY || 0;
+    if (header) header.classList.toggle("scrolled", y > 12);
+    if (scrollProgress) {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = max > 0 ? Math.min(100, Math.max(0, (y / max) * 100)) : 0;
+      scrollProgress.style.width = pct.toFixed(1) + "%";
+    }
   }
   window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", () => {
+    onScroll();
+    if (window.innerWidth > 920) setMobileMenu(false);
+  });
   onScroll();
 
   function setMobileMenu(open) {
@@ -90,6 +138,11 @@
     });
     mobileMenu.querySelectorAll("a, button").forEach((el) => {
       el.addEventListener("click", () => setMobileMenu(false));
+    });
+    document.addEventListener("click", (e) => {
+      if (!mobileMenu.hidden && header && !header.contains(e.target)) {
+        setMobileMenu(false);
+      }
     });
   }
 
@@ -128,7 +181,7 @@
           }
         });
       },
-      { threshold: 0.12, rootMargin: "0px 0px -24px 0px" }
+      { threshold: 0.1, rootMargin: "0px 0px -20px 0px" }
     );
     revealEls.forEach((el) => ro.observe(el));
   }
@@ -137,21 +190,25 @@
   const copyEmailBtn = document.getElementById("copyEmailBtn");
   if (copyEmailBtn) {
     const labelSpan = copyEmailBtn.querySelector("span");
+    let copyTimer = null;
     copyEmailBtn.addEventListener("click", async () => {
       try {
         await copyText(EMAIL);
-        if (labelSpan) labelSpan.textContent = "Copied!";
+        copyEmailBtn.classList.add("is-copied");
+        if (labelSpan) labelSpan.textContent = "Copied";
         showToast("Email copied: " + EMAIL);
-        setTimeout(() => {
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => {
+          copyEmailBtn.classList.remove("is-copied");
           if (labelSpan) labelSpan.textContent = "Copy";
-        }, 2000);
+        }, 2200);
       } catch (e) {
         showToast("Please copy manually: " + EMAIL);
       }
     });
   }
 
-  /* ---------- Interactive Chat Guide ---------- */
+  /* ---------- Shared lead state (Chat <-> Quick Form <-> Cards) ---------- */
   const steps = [
     {
       k: "name",
@@ -170,81 +227,48 @@
       label: "Destination",
       placeholder: "Type a country or tap above",
       q: "Where are you moving to?",
-      o: [
-        "Austria",
-        "Italy",
-        "Germany",
-        "France",
-        "Spain",
-        "Poland",
-        "Czech Republic",
-        "Hungary",
-        "Netherlands",
-        "United Kingdom",
-        "Other"
+      options: () => [
+        "Austria", "Italy", "Germany", "France", "Spain",
+        "Poland", "Czech Republic", "Hungary", "Netherlands",
+        "United Kingdom", "Other"
       ]
     },
     {
       k: "city",
       label: "City / Uni",
       placeholder: "e.g. Vienna, TU Wien",
-      q: "Great choice! Which city and university (or college)?"
+      q: "Great choice! Which city and university (or college)?",
+      options: () => CITY_SUGGESTIONS[data.dest] || []
     },
     {
       k: "when",
       label: "Move-in",
       placeholder: "e.g. September 2027",
       q: "When do you plan to move in? (month and year)",
-      o: ["Within 1 month", "In 2–3 months", "Next semester", "Not sure yet"]
+      options: upcomingMoveInOptions
     },
     {
       k: "budget",
       label: "Budget",
       placeholder: "e.g. €550 / month",
       q: "What’s your approximate monthly rent budget (in euros)?",
-      o: ["Under €400", "€400–€600", "€600–€900", "€900+", "Flexible"]
+      options: () => ["Under €400", "€400–€600", "€600–€900", "€900+", "Flexible"]
     },
     {
       k: "type",
       label: "Room type",
       placeholder: "Pick an option or type one",
       q: "What kind of place feels right for you?",
-      o: ["Private room", "Shared flat", "Student residence", "Studio", "Not sure yet"]
+      options: () => ["Private room", "Shared flat", "Student residence", "Studio", "Not sure yet"]
     },
     {
       k: "contact",
       label: "Contact",
       placeholder: "you@example.com or +43 660…",
       q: "Last one: what’s your email or WhatsApp number so our team can reach you?",
-      validate(val) {
-        const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
-        const digits = val.replace(/\D/g, "");
-        const looksLikePhone = digits.length >= 7 && digits.length <= 15;
-        if (looksLikeEmail || looksLikePhone) return null;
-        return "Please enter a valid email address or phone/WhatsApp number (at least 7 digits).";
-      }
+      validate: validateContact
     }
   ];
-
-  const chat = document.getElementById("chat");
-  const fabBtn = document.getElementById("fabBtn");
-  const fabLabel = document.getElementById("fabLabel");
-  const chatSub = document.getElementById("chatSub");
-  const chatProgress = document.getElementById("chatProgress");
-  const chatBack = document.getElementById("chatBack");
-  const chatRestart = document.getElementById("chatRestart");
-  const chatClose = document.getElementById("chatClose");
-  const msgs = document.getElementById("msgs");
-  const opts = document.getElementById("opts");
-  const inp = document.getElementById("inp");
-  const sendBtn = document.getElementById("send");
-  const chatForm = document.getElementById("chatForm");
-
-  let data = {};
-  let historyStack = [];
-  let started = false;
-  let lastTrigger = null;
-  let botTimer = null;
 
   function loadDraft() {
     try {
@@ -269,6 +293,104 @@
     } catch (e) {}
   }
 
+  function summaryText(source) {
+    const obj = source || data;
+    const lines = ["New student lead – Pabethris", ""];
+    steps.forEach((s) => {
+      lines.push(s.label + ": " + (obj[s.k] || "Not provided"));
+    });
+    return lines.join("\n");
+  }
+
+  function openMailApp(source) {
+    const obj = source || data;
+    const subject = "Accommodation request – " + (obj.name || "Student");
+    window.location.href =
+      "mailto:" + EMAIL + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(summaryText(obj));
+    showToast("Opening your email app…");
+  }
+
+  function openGmailCompose(source) {
+    const obj = source || data;
+    const subject = "Accommodation request – " + (obj.name || "Student");
+    const url =
+      "https://mail.google.com/mail/?view=cm&fs=1&to=" +
+      encodeURIComponent(EMAIL) +
+      "&su=" +
+      encodeURIComponent(subject) +
+      "&body=" +
+      encodeURIComponent(summaryText(obj));
+    window.open(url, "_blank", "noopener,noreferrer");
+    showToast("Opening Gmail compose…");
+  }
+
+  /* ---------- UI refs ---------- */
+  const chat = document.getElementById("chat");
+  const chatBackdrop = document.getElementById("chatBackdrop");
+  const fabBtn = document.getElementById("fabBtn");
+  const fabDot = document.getElementById("fabDot");
+  const fabLabel = document.getElementById("fabLabel");
+  const chatSub = document.getElementById("chatSub");
+  const chatProgress = document.getElementById("chatProgress");
+  const chatBack = document.getElementById("chatBack");
+  const chatRestart = document.getElementById("chatRestart");
+  const chatClose = document.getElementById("chatClose");
+  const msgs = document.getElementById("msgs");
+  const opts = document.getElementById("opts");
+  const inp = document.getElementById("inp");
+  const sendBtn = document.getElementById("send");
+  const chatForm = document.getElementById("chatForm");
+
+  const quickForm = document.getElementById("quickForm");
+  const formDraftPill = document.getElementById("formDraftPill");
+  const formError = document.getElementById("formError");
+  const qfGmail = document.getElementById("qfGmail");
+  const qfCopy = document.getElementById("qfCopy");
+  const qfClear = document.getElementById("qfClear");
+
+  let data = loadDraft();
+  let historyStack = steps.filter((s) => Boolean(data[s.k])).map((s) => s.k);
+  let started = false;
+  let lastTrigger = null;
+  let botTimer = null;
+
+  /* ---------- Sync selections across page ---------- */
+  function syncSelectionsUI() {
+    const hasAny = steps.some((s) => Boolean(data[s.k]));
+
+    // Destination pills active state
+    document.querySelectorAll("[data-dest]").forEach((btn) => {
+      const match = btn.getAttribute("data-dest") === data.dest;
+      btn.setAttribute("aria-pressed", String(match));
+    });
+
+    // Housing type cards selected badge
+    document.querySelectorAll("[data-type-card]").forEach((card) => {
+      const match = card.getAttribute("data-type-card") === data.type;
+      card.classList.toggle("is-selected", match);
+    });
+
+    // Floating button draft dot
+    if (fabDot) fabDot.hidden = !hasAny;
+
+    // Inline quick form draft pill & field values
+    if (formDraftPill) formDraftPill.hidden = !hasAny;
+    if (quickForm) {
+      steps.forEach((s) => {
+        const el = quickForm.elements[s.k];
+        if (!el || document.activeElement === el) return;
+        const val = data[s.k] || "";
+        if (el.tagName === "SELECT") {
+          const exists = Array.from(el.options).some((o) => o.value === val);
+          el.value = exists ? val : "";
+        } else {
+          el.value = val;
+        }
+      });
+    }
+  }
+
+  /* ---------- Chat logic ---------- */
   function nextUnansweredIndex() {
     return steps.findIndex((s) => !data[s.k]);
   }
@@ -303,24 +425,9 @@
 
     const nextIdx = nextUnansweredIndex();
     if (chatSub) {
-      if (nextIdx === -1) {
-        chatSub.textContent = "Ready to send";
-      } else {
-        chatSub.textContent = "Step " + (answeredCount + 1) + " of " + steps.length;
-      }
+      chatSub.textContent = nextIdx === -1 ? "Ready to send" : "Step " + (answeredCount + 1) + " of " + steps.length;
     }
-
-    if (chatBack) {
-      chatBack.hidden = historyStack.length === 0;
-    }
-  }
-
-  function summaryText() {
-    const lines = ["New student lead – Pabethris", ""];
-    steps.forEach((s) => {
-      lines.push(s.label + ": " + (data[s.k] || "Not provided"));
-    });
-    return lines.join("\n");
+    if (chatBack) chatBack.hidden = historyStack.length === 0;
   }
 
   function renderSummaryCard() {
@@ -353,7 +460,7 @@
 
     const firstName = data.name || "there";
     addMessage(
-      "Thank you, " + firstName + "! Here’s a quick summary of your request. Send it to our team or copy it below.",
+      "Thank you, " + firstName + "! Review your summary below, then send it straight to our team — we’ll reply personally with student-friendly matches.",
       "bot"
     );
     renderSummaryCard();
@@ -361,21 +468,25 @@
     const mailBtn = document.createElement("button");
     mailBtn.type = "button";
     mailBtn.className = "opt opt-primary";
-    mailBtn.textContent = "Send to Pabethris team via email";
-    mailBtn.addEventListener("click", () => {
-      const subject = "Accommodation request – " + (data.name || "Student");
-      window.location.href =
-        "mailto:" + EMAIL + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(summaryText());
-      showToast("Opening your email app…");
-    });
+    mailBtn.textContent = "Send via email app";
+    mailBtn.addEventListener("click", () => openMailApp(data));
+
+    const row = document.createElement("div");
+    row.className = "opt-row";
+
+    const gmailBtn = document.createElement("button");
+    gmailBtn.type = "button";
+    gmailBtn.className = "opt opt-secondary";
+    gmailBtn.textContent = "Open Gmail";
+    gmailBtn.addEventListener("click", () => openGmailCompose(data));
 
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className = "opt opt-secondary";
-    copyBtn.textContent = "Copy details";
+    copyBtn.textContent = "Copy";
     copyBtn.addEventListener("click", async () => {
       try {
-        await copyText(summaryText());
+        await copyText(summaryText(data));
         copyBtn.textContent = "Copied ✓";
         showToast("Request details copied");
       } catch (e) {
@@ -389,9 +500,12 @@
     editBtn.textContent = "Start over";
     editBtn.addEventListener("click", restartChat);
 
+    row.appendChild(gmailBtn);
+    row.appendChild(copyBtn);
+    row.appendChild(editBtn);
+
     opts.appendChild(mailBtn);
-    opts.appendChild(copyBtn);
-    opts.appendChild(editBtn);
+    opts.appendChild(row);
   }
 
   function askNext(withDelay) {
@@ -408,11 +522,20 @@
     inp.disabled = false;
     sendBtn.disabled = false;
     const step = steps[nextIdx];
-    inp.placeholder = step.placeholder || "Type your answer…";
+    const dynamicOpts = typeof step.options === "function" ? step.options() : [];
+    if (step.k === "city" && data.dest && dynamicOpts.length) {
+      inp.placeholder = "Tap a city above or type city + uni";
+    } else {
+      inp.placeholder = step.placeholder || "Type your answer…";
+    }
 
     const render = () => {
-      addMessage(step.q.replace("{name}", data.name || ""), "bot");
-      (step.o || []).forEach((option) => {
+      const prompt = step.k === "city" && data.dest && dynamicOpts.length
+        ? "Great choice! Which city and university in " + data.dest + "? (Tap a city below or type your university too.)"
+        : step.q.replace("{name}", data.name || "");
+      addMessage(prompt, "bot");
+
+      dynamicOpts.forEach((option) => {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "opt";
@@ -427,7 +550,7 @@
       botTimer = setTimeout(() => {
         typing.remove();
         render();
-      }, 280);
+      }, 250);
     } else {
       render();
     }
@@ -443,15 +566,18 @@
       const err = step.validate(val);
       if (err) {
         addMessage(err, "bot error");
+        inp.setAttribute("aria-invalid", "true");
         inp.focus();
         return;
       }
     }
 
+    inp.removeAttribute("aria-invalid");
     addMessage(val, "me");
     data[step.k] = val;
-    historyStack.push(step.k);
+    if (!historyStack.includes(step.k)) historyStack.push(step.k);
     saveDraft();
+    syncSelectionsUI();
     inp.value = "";
     opts.innerHTML = "";
     askNext(true);
@@ -461,6 +587,7 @@
     clearTimeout(botTimer);
     msgs.innerHTML = "";
     opts.innerHTML = "";
+    inp.removeAttribute("aria-invalid");
 
     if (note) addMessage(note, "bot");
 
@@ -477,12 +604,14 @@
     data = {};
     historyStack = [];
     clearDraft();
+    syncSelectionsUI();
     msgs.innerHTML = "";
     opts.innerHTML = "";
     inp.value = "";
+    inp.removeAttribute("aria-invalid");
     askNext(false);
     inp.focus();
-    showToast("Chat restarted");
+    showToast("Draft cleared");
   }
 
   function goBackOneStep() {
@@ -490,8 +619,14 @@
     const lastKey = historyStack.pop();
     delete data[lastKey];
     saveDraft();
+    syncSelectionsUI();
     rebuildConversation();
     inp.focus();
+  }
+
+  function setChatBackdrop(open) {
+    if (chatBackdrop) chatBackdrop.hidden = !open;
+    document.body.classList.toggle("chat-sheet-open", open && mobileSheetQuery.matches);
   }
 
   function openChat(prefill, triggerEl) {
@@ -499,6 +634,7 @@
     setMobileMenu(false);
 
     chat.hidden = false;
+    setChatBackdrop(true);
     fabBtn.setAttribute("aria-expanded", "true");
     fabBtn.setAttribute("aria-label", "Close Pabethris home search guide");
     fabLabel.textContent = "Close";
@@ -513,32 +649,33 @@
         }
       });
       saveDraft();
+      syncSelectionsUI();
     }
 
     if (!started) {
       started = true;
-      const saved = loadDraft();
-      const hasSaved = Object.keys(saved).length > 0 && !prefillApplied;
-      if (hasSaved) {
-        data = Object.assign({}, saved, data);
-        historyStack = steps.filter((s) => Boolean(data[s.k])).map((s) => s.k);
+      const hasSaved = steps.some((s) => Boolean(data[s.k]));
+      if (prefillApplied) {
+        rebuildConversation("Saved “" + prefillApplied + "” for you.");
+      } else if (hasSaved) {
         rebuildConversation("Welcome back — I kept your previous answers.");
-      } else if (prefillApplied) {
-        rebuildConversation("Great — I’ve saved “" + prefillApplied + "” for you.");
       } else {
         askNext(false);
       }
     } else if (prefillApplied) {
       rebuildConversation("Updated! I’ve saved “" + prefillApplied + "” for you.");
+    } else {
+      rebuildConversation();
     }
 
     setTimeout(() => {
-      if (!inp.disabled) inp.focus();
+      if (!inp.disabled && !mobileSheetQuery.matches) inp.focus();
     }, 60);
   }
 
   function closeChat() {
     chat.hidden = true;
+    setChatBackdrop(false);
     fabBtn.setAttribute("aria-expanded", "false");
     fabBtn.setAttribute("aria-label", "Open Pabethris home search guide");
     fabLabel.textContent = "Chat with us";
@@ -552,6 +689,7 @@
     else closeChat();
   });
 
+  if (chatBackdrop) chatBackdrop.addEventListener("click", closeChat);
   if (chatClose) chatClose.addEventListener("click", closeChat);
   if (chatRestart) chatRestart.addEventListener("click", restartChat);
   if (chatBack) chatBack.addEventListener("click", goBackOneStep);
@@ -561,6 +699,10 @@
     submitAnswer(inp.value);
   });
 
+  inp.addEventListener("input", () => {
+    inp.removeAttribute("aria-invalid");
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!chat.hidden) closeChat();
@@ -568,7 +710,121 @@
     }
   });
 
-  /* Wire all CTA / destination / room-type buttons */
+  /* ---------- Inline Quick Request Form (synced with same draft!) ---------- */
+  function showFormError(msg, fieldEl) {
+    if (!formError) return;
+    formError.textContent = msg;
+    formError.hidden = false;
+    if (fieldEl) {
+      fieldEl.setAttribute("aria-invalid", "true");
+      fieldEl.focus();
+    }
+  }
+
+  function clearFormError() {
+    if (formError) {
+      formError.hidden = true;
+      formError.textContent = "";
+    }
+    if (quickForm) {
+      quickForm.querySelectorAll("[aria-invalid]").forEach((el) => {
+        el.removeAttribute("aria-invalid");
+      });
+    }
+  }
+
+  function readAndValidateQuickForm() {
+    if (!quickForm) return null;
+    clearFormError();
+
+    const collected = {};
+    for (const s of steps) {
+      const el = quickForm.elements[s.k];
+      const val = el ? el.value.trim() : "";
+      if (!val) {
+        showFormError("Please fill in “" + s.label + "” before sending.", el);
+        return null;
+      }
+      if (s.k === "contact") {
+        const err = validateContact(val);
+        if (err) {
+          showFormError(err, el);
+          return null;
+        }
+      }
+      collected[s.k] = val;
+    }
+
+    data = Object.assign({}, data, collected);
+    historyStack = steps.filter((s) => Boolean(data[s.k])).map((s) => s.k);
+    saveDraft();
+    syncSelectionsUI();
+    return collected;
+  }
+
+  if (quickForm) {
+    quickForm.addEventListener("input", (e) => {
+      const target = e.target;
+      if (!target || !target.name) return;
+      target.removeAttribute("aria-invalid");
+      if (formError && !formError.hidden) formError.hidden = true;
+      const val = target.value.trim();
+      if (val) {
+        data[target.name] = val;
+        if (!historyStack.includes(target.name)) historyStack.push(target.name);
+      } else {
+        delete data[target.name];
+        historyStack = historyStack.filter((k) => k !== target.name);
+      }
+      saveDraft();
+      syncSelectionsUI();
+    });
+
+    quickForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const valid = readAndValidateQuickForm();
+      if (valid) openMailApp(valid);
+    });
+  }
+
+  if (qfGmail) {
+    qfGmail.addEventListener("click", () => {
+      const valid = readAndValidateQuickForm();
+      if (valid) openGmailCompose(valid);
+    });
+  }
+
+  if (qfCopy) {
+    qfCopy.addEventListener("click", async () => {
+      const valid = readAndValidateQuickForm();
+      if (!valid) return;
+      try {
+        await copyText(summaryText(valid));
+        qfCopy.textContent = "Copied ✓";
+        showToast("Request details copied");
+        setTimeout(() => {
+          qfCopy.textContent = "Copy details";
+        }, 2000);
+      } catch (e) {
+        showToast("Copy isn’t available here");
+      }
+    });
+  }
+
+  if (qfClear) {
+    qfClear.addEventListener("click", () => {
+      data = {};
+      historyStack = [];
+      clearDraft();
+      clearFormError();
+      if (quickForm) quickForm.reset();
+      syncSelectionsUI();
+      if (started) rebuildConversation("Cleared — ready whenever you want to start fresh.");
+      showToast("Form cleared");
+    });
+  }
+
+  /* ---------- Wire CTA / destination / room-type buttons ---------- */
   document.querySelectorAll("[data-open-chat]").forEach((el) => {
     el.addEventListener("click", () => openChat(null, el));
   });
@@ -584,4 +840,7 @@
       openChat({ type: el.getAttribute("data-type") }, el);
     });
   });
+
+  // Initial sync for any saved draft from a previous visit
+  syncSelectionsUI();
 })();

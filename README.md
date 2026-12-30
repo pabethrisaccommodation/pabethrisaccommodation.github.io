@@ -6,9 +6,9 @@ Live site: https://pabethrisaccommodation.github.io/
 
 ## Structure
 
-- `index.html` — Page structure, semantic sections, SEO/Open Graph metadata, and chat guide dialog
-- `styles.css` — Responsive design system (deep navy, brushed gold, teal, warm ivory) with light/dark theme support and reduced-motion accessibility
-- `app.js` — Theme switcher, mobile navigation, scroll reveal, copy-email button, and interactive guided intake chat with progress bar, step navigation, pre-filling, validation, and local draft saving
+- `index.html` — Page structure, semantic sections, SEO/Open Graph metadata, inline quick request form, and chat guide dialog
+- `styles.css` — Responsive design system (deep navy, brushed gold, teal, warm ivory) with light/dark theme support, scroll progress bar, mobile bottom-sheet chat, and reduced-motion accessibility
+- `app.js` — Theme switcher, mobile navigation, scroll progress & reveal, stateful country/housing selection sync, inline quick request form, copy-email/Gmail helpers, and interactive guided chat with smart city & move-in chips, validation, and local draft saving
 - `assets/` — Extracted brand assets (`crest.png`, `logo.png`, `founder.jpg`)
 
 ## Local Preview
