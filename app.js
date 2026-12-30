@@ -302,9 +302,17 @@
     return lines.join("\n");
   }
 
+  function buildSubject(source) {
+    const obj = source || data;
+    const parts = ["Accommodation request"];
+    if (obj.dest) parts.push(obj.dest);
+    parts.push(obj.name || "Student");
+    return parts.join(" – ");
+  }
+
   function openMailApp(source) {
     const obj = source || data;
-    const subject = "Accommodation request – " + (obj.name || "Student");
+    const subject = buildSubject(obj);
     window.location.href =
       "mailto:" + EMAIL + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(summaryText(obj));
     showToast("Opening your email app…");
@@ -312,7 +320,7 @@
 
   function openGmailCompose(source) {
     const obj = source || data;
-    const subject = "Accommodation request – " + (obj.name || "Student");
+    const subject = buildSubject(obj);
     const url =
       "https://mail.google.com/mail/?view=cm&fs=1&to=" +
       encodeURIComponent(EMAIL) +
